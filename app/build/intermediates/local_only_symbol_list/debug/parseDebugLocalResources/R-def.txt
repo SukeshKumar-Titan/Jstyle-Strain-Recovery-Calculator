@@ -1,0 +1,14 @@
+R_DEF: Internal format may change without notice
+local
+id filePath
+id inputs
+id output
+id pickFileButton
+id root
+id runButton
+id status
+id summary
+id title
+id version
+layout activity_main
+style Theme.StrainRecoveryDemo

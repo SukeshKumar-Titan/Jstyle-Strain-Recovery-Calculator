@@ -1,0 +1,3 @@
+com.fastrack.reflex.strainrecoverydemo.test
+style WhiteBackgroundDialogTheme
+style WhiteBackgroundTheme

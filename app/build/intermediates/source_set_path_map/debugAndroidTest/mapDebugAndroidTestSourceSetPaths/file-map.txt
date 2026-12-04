@@ -1,0 +1,5 @@
+com.fastrack.reflex.strainrecoverydemo.test.app-jetified-core-1.6.1-0 C:\Users\SukeshKumar\.gradle\caches\9.8.2\transforms\8cb9ab59bafa08956c72cc548578282b\transformed\jetified-core-1.6.1\res
+com.fastrack.reflex.strainrecoverydemo.test.app-androidTest-1 D:\Android\StrainRecoveryDemoStandalone\app\build\generated\res\resValues\androidTest\debug
+com.fastrack.reflex.strainrecoverydemo.test.app-mergeDebugAndroidTestResources-2 D:\Android\StrainRecoveryDemoStandalone\app\build\intermediates\incremental\debugAndroidTest\mergeDebugAndroidTestResources\merged.dir
+com.fastrack.reflex.strainrecoverydemo.test.app-mergeDebugAndroidTestResources-3 D:\Android\StrainRecoveryDemoStandalone\app\build\intermediates\incremental\debugAndroidTest\mergeDebugAndroidTestResources\stripped.dir
+com.fastrack.reflex.strainrecoverydemo.test.app-debugAndroidTest-4 D:\Android\StrainRecoveryDemoStandalone\app\build\intermediates\merged_res\debugAndroidTest\mergeDebugAndroidTestResources
