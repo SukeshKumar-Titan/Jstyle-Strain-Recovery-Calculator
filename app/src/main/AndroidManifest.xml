@@ -9,6 +9,14 @@
 
         <activity
             android:name=".MainActivity"
+            android:theme="@style/Theme.StrainRecoveryDemo">
+        </activity>
+        <activity
+            android:name=".SleepActivity"
+            android:exported="false"
+            android:theme="@style/Theme.StrainRecoveryDemo" />
+        <activity
+            android:name=".HomeActivity"
             android:exported="true"
             android:theme="@style/Theme.StrainRecoveryDemo">
             <intent-filter>
