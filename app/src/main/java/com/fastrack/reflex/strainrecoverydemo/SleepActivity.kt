@@ -6,6 +6,7 @@ import android.os.Bundle
 import java.text.SimpleDateFormat
 import java.io.File
 import java.util.Date
+import java.util.Calendar
 import java.util.Locale
 import java.util.TreeMap
 import androidx.lifecycle.lifecycleScope
@@ -52,7 +53,9 @@ class SleepActivity : AppCompatActivity() {
                     try {
                         val input = contentResolver.openInputStream(uri) ?: error("Unable to open selected file")
                         input.use { source -> logFile.outputStream().use { target -> source.copyTo(target) } }
-                        JStyleSleepLogParserLogic.parseSleepLogFile(logFile).filterIsInstance<JStyleSleep>()
+                        mergeSleepSessionsByDay(
+                            JStyleSleepLogParserLogic.parseSleepLogFile(logFile).filterIsInstance<JStyleSleep>()
+                        )
                     } finally {
                         logFile.delete()
                     }
@@ -82,6 +85,51 @@ class SleepActivity : AppCompatActivity() {
             )
         }
     }
+}
+
+private fun mergeSleepSessionsByDay(sessions: List<JStyleSleep>): List<JStyleSleep> {
+    return sessions
+        .groupBy { it.date.atStartOfDay().time }
+        .toSortedMap()
+        .map { (dateMillis, dailySessions) ->
+            val details = TreeMap<Long, JStyleSleepItem>()
+            dailySessions.forEach { details.putAll(it.details) }
+
+            var deepMinutes = 0
+            var lightMinutes = 0
+            var remMinutes = 0
+            var awakeMinutes = 0
+            details.values.forEach { segment ->
+                when (segment.sleepMode) {
+                    CoreSleepMode.DEEP_SLEEP -> deepMinutes += segment.duration
+                    CoreSleepMode.SHALLOW_SLEEP, CoreSleepMode.VERY_SHALLOW_SLEEP -> lightMinutes += segment.duration
+                    CoreSleepMode.AWAKE_SLEEP -> awakeMinutes += segment.duration
+                    CoreSleepMode.REM_SLEEP -> remMinutes += segment.duration
+                    else -> Unit
+                }
+            }
+
+            val startTime = dailySessions.minOf { it.sleepStartingTime }
+            val endTime = dailySessions.maxOf { it.sleepEndingTime }
+            val endCalendar = Calendar.getInstance().apply { timeInMillis = endTime }
+            JStyleSleep(
+                date = Date(dateMillis),
+                endHour = endCalendar.get(Calendar.HOUR_OF_DAY),
+                endMinute = endCalendar.get(Calendar.MINUTE),
+                sleepStartingTime = startTime,
+                sleepEndingTime = endTime,
+                totalMin = deepMinutes + lightMinutes + remMinutes,
+                sleepSlotSize = 1,
+                packets = dailySessions.sumOf { it.packets },
+                lightCount = lightMinutes,
+                deepCount = deepMinutes,
+                awakeCount = awakeMinutes,
+                lightMinutes = lightMinutes.toLong(),
+                deepMinutes = deepMinutes.toLong(),
+                remMinutes = remMinutes.toLong(),
+                details = details
+            )
+        }
 }
 
 @Composable
@@ -170,12 +218,18 @@ private fun formatSleepSession(sleep: JStyleSleep): String {
     val clock = SimpleDateFormat("HH:mm", Locale.getDefault())
     return buildString {
         appendLine("Sleep: ${clock.format(Date(sleep.sleepStartingTime))} – ${clock.format(Date(sleep.sleepEndingTime))}")
-        appendLine("Duration: ${sleep.totalMin} min")
-        appendLine("Deep: ${sleep.deepMinutes} min")
-        appendLine("Light: ${sleep.lightMinutes} min")
-        appendLine("REM: ${sleep.remMinutes} min")
-        append("Awake: ${sleep.awakeCount} min")
+        appendLine("Duration: ${formatMinutes(sleep.totalMin.toLong())}")
+        appendLine("Deep: ${formatMinutes(sleep.deepMinutes)}")
+        appendLine("Light: ${formatMinutes(sleep.lightMinutes)}")
+        appendLine("REM: ${formatMinutes(sleep.remMinutes)}")
+        append("Awake: ${formatMinutes(sleep.awakeCount.toLong())}")
     }
+}
+
+private fun formatMinutes(minutes: Long): String {
+    val hours = minutes / 60
+    val remainingMinutes = minutes % 60
+    return if (hours > 0) "${hours}h ${remainingMinutes}m" else "${minutes}m"
 }
 
 @Composable
@@ -195,7 +249,7 @@ private fun SleepStageTimes(sleep: JStyleSleep) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(stageName, color = Color(0xFF17231F), fontSize = 13.sp, modifier = Modifier.weight(1f))
                 Text(
-                    "${clock.format(Date(startMillis))} – ${clock.format(Date(endMillis))}",
+                    "${clock.format(Date(startMillis))} – ${clock.format(Date(endMillis))} · ${formatMinutes(segment.duration.toLong())}",
                     color = Color(0xFF73817B),
                     fontSize = 13.sp
                 )
@@ -312,7 +366,7 @@ private fun StageSlotBubble(slot: SleepStageSlot, modifier: Modifier = Modifier)
                     fontSize = 12.sp
                 )
             }
-            Text("${slot.item.duration} min", color = Color(0xFF17231F), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(formatMinutes(slot.item.duration.toLong()), color = Color(0xFF17231F), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }
