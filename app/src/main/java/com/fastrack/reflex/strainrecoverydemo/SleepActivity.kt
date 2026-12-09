@@ -3,18 +3,21 @@ package com.fastrack.reflex.strainrecoverydemo
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import java.text.SimpleDateFormat
 import java.io.File
 import java.util.Date
 import java.util.Locale
 import java.util.TreeMap
-import java.text.SimpleDateFormat
 import androidx.lifecycle.lifecycleScope
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -23,6 +26,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -202,29 +206,131 @@ private fun SleepStageTimes(sleep: JStyleSleep) {
 
 @Composable
 private fun SleepStageChart(sleep: JStyleSleep) {
-    val segments = sleep.details.values.toList()
-    val totalDuration = segments.sumOf { it.duration }.coerceAtLeast(1)
-    Canvas(Modifier.fillMaxWidth().height(112.dp)) {
-        if (segments.isEmpty()) return@Canvas
-        val rowHeight = size.height / 4f
-        drawRoundRect(Color(0xFFF3F5F2), cornerRadius = androidx.compose.ui.geometry.CornerRadius(10.dp.toPx()))
-        var x = 0f
-        segments.forEach { segment ->
-            val (row, color) = when (segment.sleepMode) {
-                CoreSleepMode.DEEP_SLEEP -> 3 to Color(0xFF344E9A)
-                CoreSleepMode.SHALLOW_SLEEP, CoreSleepMode.VERY_SHALLOW_SLEEP -> 2 to Color(0xFF59A5C5)
-                CoreSleepMode.REM_SLEEP -> 1 to Color(0xFF9673C8)
-                else -> 0 to Color(0xFFE5A255)
+    val slots = sleep.details.map { (start, item) -> SleepStageSlot(start, item) }
+    if (slots.isEmpty()) return
+    val totalDuration = slots.sumOf { it.item.duration }.coerceAtLeast(1)
+    var selectedIndex by remember(sleep) { mutableStateOf<Int?>(null) }
+    val selectedSlot = selectedIndex?.let(slots::getOrNull)
+    val selectedCenterFraction = selectedIndex?.let { selected ->
+        val elapsedBefore = slots.take(selected).sumOf { it.item.duration }
+        (elapsedBefore + slots[selected].item.duration / 2f) / totalDuration
+    } ?: 0f
+    val spindleFraction by animateFloatAsState(
+        targetValue = selectedCenterFraction,
+        label = "sleep stage spindle"
+    )
+
+    Column {
+        Canvas(
+            Modifier.fillMaxWidth().height(112.dp)
+                .pointerInput(slots) {
+                detectTapGestures { tap ->
+                    selectedIndex = findSlotIndex(slots, tap.x, size.width.toFloat(), totalDuration)
+                }
             }
-            val width = size.width * segment.duration / totalDuration
-            drawRect(
-                color = color,
-                topLeft = androidx.compose.ui.geometry.Offset(x, row * rowHeight),
-                size = androidx.compose.ui.geometry.Size(width + 1f, rowHeight)
-            )
-            x += width
+                .pointerInput(slots) {
+                    detectDragGestures(
+                        onDragStart = { position ->
+                            selectedIndex = findSlotIndex(slots, position.x, size.width.toFloat(), totalDuration)
+                        },
+                        onDrag = { change, _ ->
+                            change.consume()
+                            selectedIndex = findSlotIndex(slots, change.position.x, size.width.toFloat(), totalDuration)
+                        }
+                    )
+                }
+        ) {
+            val rowHeight = size.height / 4f
+            drawRoundRect(Color(0xFFF3F5F2), cornerRadius = androidx.compose.ui.geometry.CornerRadius(10.dp.toPx()))
+            var x = 0f
+            slots.forEachIndexed { index, slot ->
+                val (row, color) = stageAppearance(slot.item.sleepMode)
+                val width = size.width * slot.item.duration / totalDuration
+                drawRect(
+                    color = color,
+                    topLeft = androidx.compose.ui.geometry.Offset(x, row * rowHeight),
+                    size = androidx.compose.ui.geometry.Size(width + 1f, rowHeight)
+                )
+                if (index == selectedIndex) {
+                    val markerX = size.width * spindleFraction
+                    drawLine(
+                        color = Color(0xFF17231F),
+                        start = androidx.compose.ui.geometry.Offset(markerX, 0f),
+                        end = androidx.compose.ui.geometry.Offset(markerX, size.height),
+                        strokeWidth = 2.dp.toPx()
+                    )
+                    drawCircle(Color.White, radius = 5.dp.toPx(), center = androidx.compose.ui.geometry.Offset(markerX, 5.dp.toPx()))
+                    drawCircle(Color(0xFF17231F), radius = 3.dp.toPx(), center = androidx.compose.ui.geometry.Offset(markerX, 5.dp.toPx()))
+                }
+                x += width
+            }
+        }
+        selectedSlot?.let { slot ->
+            Spacer(Modifier.height(8.dp))
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val bubbleWidth = minOf(maxWidth, 240.dp)
+                val bubbleLeft = (maxWidth * spindleFraction - bubbleWidth / 2)
+                    .coerceIn(0.dp, maxWidth - bubbleWidth)
+                StageSlotBubble(slot, Modifier.offset(x = bubbleLeft).width(bubbleWidth))
+            }
         }
     }
+}
+
+private data class SleepStageSlot(val startTimeMillis: Long, val item: JStyleSleepItem) {
+    val endTimeMillis: Long get() = startTimeMillis + item.duration * 60_000L
+}
+
+private fun findSlotIndex(slots: List<SleepStageSlot>, x: Float, width: Float, totalDuration: Int): Int {
+    val targetMinute = (x / width).coerceIn(0f, 1f) * totalDuration
+    var accumulated = 0
+    return slots.indexOfFirst { slot ->
+        accumulated += slot.item.duration
+        targetMinute < accumulated
+    }.takeIf { it >= 0 } ?: slots.lastIndex
+}
+
+@Composable
+private fun StageSlotBubble(slot: SleepStageSlot, modifier: Modifier = Modifier) {
+    val clock = SimpleDateFormat("HH:mm", Locale.getDefault())
+    val stage = stageName(slot.item.sleepMode)
+    val tint = stageAppearance(slot.item.sleepMode).second
+    Surface(
+        color = Color(0xFFF3F6F4),
+        contentColor = Color(0xFF17231F),
+        shape = RoundedCornerShape(16.dp),
+        modifier = modifier
+    ) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Canvas(Modifier.size(10.dp)) { drawCircle(tint) }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text("$stage stage", color = tint, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "${clock.format(Date(slot.startTimeMillis))} – ${clock.format(Date(slot.endTimeMillis))}",
+                    color = Color(0xFF73817B),
+                    fontSize = 12.sp
+                )
+            }
+            Text("${slot.item.duration} min", color = Color(0xFF17231F), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+private fun stageAppearance(mode: CoreSleepMode): Pair<Int, Color> = when (mode) {
+    CoreSleepMode.DEEP_SLEEP -> 3 to Color(0xFF344E9A)
+    CoreSleepMode.SHALLOW_SLEEP, CoreSleepMode.VERY_SHALLOW_SLEEP -> 2 to Color(0xFF59A5C5)
+    CoreSleepMode.REM_SLEEP -> 1 to Color(0xFF9673C8)
+    else -> 0 to Color(0xFFE5A255)
+}
+
+private fun stageName(mode: CoreSleepMode): String = when (mode) {
+    CoreSleepMode.DEEP_SLEEP -> "Deep"
+    CoreSleepMode.SHALLOW_SLEEP, CoreSleepMode.VERY_SHALLOW_SLEEP -> "Light"
+    CoreSleepMode.REM_SLEEP -> "REM"
+    CoreSleepMode.NAP_SLEEP -> "Nap"
+    CoreSleepMode.TIME_TO_FALL_SLEEP -> "Falling asleep"
+    else -> "Awake"
 }
 
 @Composable
