@@ -145,6 +145,10 @@ fun SleepScreen(
                                 StageLegend("REM", Color(0xFF9673C8))
                                 StageLegend("Awake", Color(0xFFE5A255))
                             }
+                            Spacer(Modifier.height(18.dp))
+                            Text("STAGE TIMES", color = muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                            Spacer(Modifier.height(8.dp))
+                            SleepStageTimes(session)
                         }
                     }
                     if (index != sleepSessions.lastIndex) Spacer(Modifier.height(12.dp))
@@ -167,6 +171,32 @@ private fun formatSleepSession(sleep: JStyleSleep): String {
         appendLine("Light: ${sleep.lightMinutes} min")
         appendLine("REM: ${sleep.remMinutes} min")
         append("Awake: ${sleep.awakeCount} min")
+    }
+}
+
+@Composable
+private fun SleepStageTimes(sleep: JStyleSleep) {
+    val clock = SimpleDateFormat("HH:mm", Locale.getDefault())
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        sleep.details.forEach { (startMillis, segment) ->
+            val endMillis = startMillis + segment.duration * 60_000L
+            val stageName = when (segment.sleepMode) {
+                CoreSleepMode.DEEP_SLEEP -> "Deep"
+                CoreSleepMode.SHALLOW_SLEEP, CoreSleepMode.VERY_SHALLOW_SLEEP -> "Light"
+                CoreSleepMode.REM_SLEEP -> "REM"
+                CoreSleepMode.NAP_SLEEP -> "Nap"
+                CoreSleepMode.TIME_TO_FALL_SLEEP -> "Falling asleep"
+                else -> "Awake"
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(stageName, color = Color(0xFF17231F), fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Text(
+                    "${clock.format(Date(startMillis))} – ${clock.format(Date(endMillis))}",
+                    color = Color(0xFF73817B),
+                    fontSize = 13.sp
+                )
+            }
+        }
     }
 }
 
