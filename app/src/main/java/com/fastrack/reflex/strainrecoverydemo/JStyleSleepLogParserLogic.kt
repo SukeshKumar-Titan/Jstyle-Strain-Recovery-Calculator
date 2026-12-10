@@ -21,10 +21,11 @@ object JStyleSleepLogParserLogic {
      */
     fun parseSleepLogFile(logFile: File): ArrayList<CoreSleep> {
         if (!logFile.exists()) return ArrayList()
-        val packets = mutableListOf<ByteArray>()
+        var latestValidPackets = emptyList<ByteArray>()
         logFile.forEachLine { line ->
             if (line.contains("totalSleepList=")) {
                 val jsonPart = line.substringAfter("totalSleepList=").trim()
+                val occurrencePackets = mutableListOf<ByteArray>()
                 try {
                     val innerRegex = """\[(.*?)\]""".toRegex()
                     innerRegex.findAll(jsonPart).forEach { match ->
@@ -33,15 +34,23 @@ object JStyleSleepLogParserLogic {
                             val byteArray = hexStr.split(",")
                                 .map { it.trim().toInt(16).toByte() }
                                 .toByteArray()
-                            packets.add(byteArray)
+                            occurrencePackets.add(byteArray)
                         }
                     }
                 } catch (t: Throwable) {
                     t.printStackTrace()
                 }
+
+                val hasSleepData = occurrencePackets.any {
+                    it.size == SLEEP_PACKET_SIZE && !it.isEndPacket()
+                }
+                val endsWithTerminator = occurrencePackets.lastOrNull()?.isEndPacket() == true
+                if (hasSleepData && endsWithTerminator) {
+                    latestValidPackets = occurrencePackets
+                }
             }
         }
-        return parseSleepPackets(packets)
+        return parseSleepPackets(latestValidPackets)
     }
 
     private fun getDetailData(value: ByteArray): ArrayList<JSSleep> {
