@@ -102,6 +102,44 @@ object JStyleSleepLogParserLogic {
         val processed = processJStyleSleepData(allData)
         return translateToJStyleRetSleep(processed)
     }
+
+    fun parseSleepPacketsFromText(text: String): ArrayList<CoreSleep> {
+        val totalSleepLines = text.lineSequence()
+            .filter { it.contains("totalSleepList=") }
+            .map { it.substringAfter("totalSleepList=").trim() }
+            .toList()
+        val occurrences = if (totalSleepLines.isEmpty()) listOf(text) else totalSleepLines
+
+        var latestPacketsWithData = emptyList<ByteArray>()
+        var latestCompletePackets = emptyList<ByteArray>()
+        occurrences.forEach { occurrence ->
+            val occurrencePackets = extractPacketArrays(occurrence)
+            val hasSleepData = occurrencePackets.any {
+                it.size == SLEEP_PACKET_SIZE && !it.isEndPacket()
+            }
+            if (hasSleepData) {
+                latestPacketsWithData = occurrencePackets
+                if (occurrencePackets.lastOrNull()?.isEndPacket() == true) {
+                    latestCompletePackets = occurrencePackets
+                }
+            }
+        }
+
+        val packets = latestCompletePackets.ifEmpty { latestPacketsWithData }
+        return parseSleepPackets(packets)
+    }
+
+    private fun extractPacketArrays(text: String): List<ByteArray> {
+        val packetRegex = """\[([^\[\]]*)\]""".toRegex()
+        return packetRegex.findAll(text).mapNotNull { match ->
+            val values = match.groupValues[1].split(',').map { it.trim() }
+            if (values.isEmpty() || values.any { !it.matches(Regex("[0-9A-Fa-f]{1,2}")) }) {
+                null
+            } else {
+                values.map { it.toInt(16).toByte() }.toByteArray()
+            }
+        }.toList()
+    }
 }
 
 

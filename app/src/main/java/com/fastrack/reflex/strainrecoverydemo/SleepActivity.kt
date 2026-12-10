@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -29,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -37,36 +39,21 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class SleepActivity : AppCompatActivity() {
+    private var selectedUri by mutableStateOf<Uri?>(null)
     private var selectedFile by mutableStateOf<String?>(null)
     private var statusText by mutableStateOf("")
     private var sleepSessions by mutableStateOf(emptyList<JStyleSleep>())
+    private var pastedBytes by mutableStateOf("")
+    private var previewText by mutableStateOf("")
+    private var showLogPreview by mutableStateOf(false)
 
     private val pickSleepLog = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
             runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            selectedUri = uri
             selectedFile = uri.lastPathSegment ?: uri.toString()
-            statusText = "Reading sleep log…"
+            statusText = "File selected. Choose how you want to use it."
             sleepSessions = emptyList()
-            lifecycleScope.launch {
-                val result = withContext(Dispatchers.IO) {
-                    val logFile = File.createTempFile("sleep-log-", ".txt", cacheDir)
-                    try {
-                        val input = contentResolver.openInputStream(uri) ?: error("Unable to open selected file")
-                        input.use { source -> logFile.outputStream().use { target -> source.copyTo(target) } }
-                        mergeSleepSessionsByDay(
-                            JStyleSleepLogParserLogic.parseSleepLogFile(logFile).filterIsInstance<JStyleSleep>()
-                        )
-                    } finally {
-                        logFile.delete()
-                    }
-                }
-                if (result.isEmpty()) {
-                    statusText = "No valid sleep packets found in this log"
-                } else {
-                    statusText = "Parsed ${result.size} sleep session${if (result.size == 1) "" else "s"}"
-                    sleepSessions = result
-                }
-            }
         } else {
             statusText = "No file selected"
         }
@@ -79,10 +66,90 @@ class SleepActivity : AppCompatActivity() {
                 selectedFile = selectedFile,
                 statusText = statusText,
                 sleepSessions = sleepSessions,
+                pastedBytes = pastedBytes,
+                previewText = previewText,
+                showLogPreview = showLogPreview,
                 onBack = { finish() },
                 onPickFile = { pickSleepLog.launch(arrayOf("text/plain", "text/*")) },
-                onNext = { statusText = if (selectedFile == null) "Please select a sleep log TXT file" else "Ready for the next step" }
+                onUseUploadedFile = { parseUploadedFile() },
+                onPreviewFile = { previewUploadedFile() },
+                onPastedBytesChange = { pastedBytes = it },
+                onParsePastedBytes = { parsePastedBytes() },
+                onClosePreview = { showLogPreview = false },
+                onNext = {
+                    statusText = if (selectedFile == null && pastedBytes.isBlank()) {
+                        "Choose a sleep log file or paste packet bytes"
+                    } else {
+                        "Ready for the next step"
+                    }
+                }
             )
+        }
+    }
+
+    private fun parseUploadedFile() {
+        val uri = selectedUri ?: return
+        parseSleepLog {
+            val logFile = File.createTempFile("sleep-log-", ".txt", cacheDir)
+            try {
+                val input = contentResolver.openInputStream(uri) ?: error("Unable to open selected file")
+                input.use { source -> logFile.outputStream().use { target -> source.copyTo(target) } }
+                JStyleSleepLogParserLogic.parseSleepLogFile(logFile)
+            } finally {
+                logFile.delete()
+            }
+        }
+    }
+
+    private fun previewUploadedFile() {
+        val uri = selectedUri ?: return
+        statusText = "Loading log preview…"
+        lifecycleScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                        ?: error("Unable to open selected file")
+                }
+            }
+            result.onSuccess {
+                previewText = it
+                showLogPreview = true
+                statusText = "Select and copy packet bytes, then paste them below."
+            }.onFailure {
+                statusText = "Could not preview the selected log file"
+            }
+        }
+    }
+
+    private fun parsePastedBytes() {
+        if (pastedBytes.isBlank()) {
+            statusText = "Paste packet bytes first"
+            return
+        }
+        parseSleepLog {
+            JStyleSleepLogParserLogic.parseSleepPacketsFromText(pastedBytes)
+        }
+    }
+
+    private fun parseSleepLog(parse: () -> ArrayList<CoreSleep>) {
+        statusText = "Parsing sleep log…"
+        sleepSessions = emptyList()
+        lifecycleScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    mergeSleepSessionsByDay(parse().filterIsInstance<JStyleSleep>())
+                }
+            }
+            result.onSuccess { sessions ->
+                if (sessions.isEmpty()) {
+                    statusText = "No valid sleep packets found in this input"
+                } else {
+                    statusText = "Parsed ${sessions.size} sleep session${if (sessions.size == 1) "" else "s"}"
+                    sleepSessions = sessions
+                }
+            }.onFailure {
+                statusText = "Could not parse sleep data"
+            }
         }
     }
 }
@@ -137,8 +204,16 @@ fun SleepScreen(
     selectedFile: String?,
     statusText: String,
     sleepSessions: List<JStyleSleep>,
+    pastedBytes: String,
+    previewText: String,
+    showLogPreview: Boolean,
     onBack: () -> Unit,
     onPickFile: () -> Unit,
+    onUseUploadedFile: () -> Unit,
+    onPreviewFile: () -> Unit,
+    onPastedBytesChange: (String) -> Unit,
+    onParsePastedBytes: () -> Unit,
+    onClosePreview: () -> Unit,
     onNext: () -> Unit
 ) {
     val ink = Color(0xFF17231F)
@@ -157,11 +232,11 @@ fun SleepScreen(
             Spacer(Modifier.height(12.dp))
             Text("Let’s start\nwith your night.", color = ink, fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(10.dp))
-            Text("Upload your sleep log to continue.", color = muted, fontSize = 15.sp)
+            Text("Choose a log file or paste packet bytes.", color = muted, fontSize = 15.sp)
             Spacer(Modifier.height(28.dp))
             Surface(shape = RoundedCornerShape(24.dp), color = Color.White, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(20.dp)) {
-                    Text("SLEEP LOG", color = muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                    Text("1 · USE A LOG FILE", color = muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
                     Spacer(Modifier.height(14.dp))
                     Surface(color = Color(0xFFF5F7F4), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -174,6 +249,46 @@ fun SleepScreen(
                     Button(onClick = onPickFile, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) {
                         Text(if (selectedFile == null) "Choose TXT file" else "Choose another file")
                     }
+                    Spacer(Modifier.height(10.dp))
+                    Button(
+                        onClick = onUseUploadedFile,
+                        enabled = selectedFile != null,
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        shape = RoundedCornerShape(14.dp)
+                    ) { Text("Use uploaded file") }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Surface(shape = RoundedCornerShape(24.dp), color = Color.White, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(20.dp)) {
+                    Text("2 · PREVIEW AND PASTE BYTES", color = muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Preview the selected log, copy its packet arrays, and paste them below.", color = muted, fontSize = 13.sp)
+                    Spacer(Modifier.height(14.dp))
+                    OutlinedButton(
+                        onClick = onPreviewFile,
+                        enabled = selectedFile != null,
+                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                        shape = RoundedCornerShape(14.dp)
+                    ) { Text("Preview log file") }
+                    Spacer(Modifier.height(14.dp))
+                    OutlinedTextField(
+                        value = pastedBytes,
+                        onValueChange = onPastedBytesChange,
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 4,
+                        maxLines = 8,
+                        shape = RoundedCornerShape(14.dp),
+                        label = { Text("Paste packet bytes") },
+                        placeholder = { Text("[53, 00, ...], [53, FF]") }
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Button(
+                        onClick = onParsePastedBytes,
+                        enabled = pastedBytes.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        shape = RoundedCornerShape(14.dp)
+                    ) { Text("Use pasted bytes") }
                 }
             }
             if (statusText.isNotEmpty()) {
@@ -207,9 +322,23 @@ fun SleepScreen(
                 }
             }
             Spacer(Modifier.height(24.dp))
-            Button(onClick = onNext, enabled = selectedFile != null, modifier = Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(16.dp)) {
+            Button(onClick = onNext, enabled = selectedFile != null || pastedBytes.isNotBlank(), modifier = Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(16.dp)) {
                 Text("Next", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
+        }
+        if (showLogPreview) {
+            AlertDialog(
+                onDismissRequest = onClosePreview,
+                title = { Text("Sleep log preview") },
+                text = {
+                    Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
+                        SelectionContainer {
+                            Text(previewText, fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 15.sp)
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = onClosePreview) { Text("Done") } }
+            )
         }
     }
 }
@@ -408,12 +537,16 @@ private fun SleepScreenPreview() {
     }
     SleepScreen(
         selectedFile = "sleep_log.txt", statusText = "Parsed 12 sleep packets",
+        pastedBytes = "",
+        previewText = "",
+        showLogPreview = false,
         sleepSessions = listOf(
             JStyleSleep(
                 Date(end), 7, 0, end - 420 * 60_000L, end, 420, 1, 0,
                 210, 100, 35, 210, 100, 75, details
             )
         ),
-        onBack = {}, onPickFile = {}, onNext = {}
+        onBack = {}, onPickFile = {}, onUseUploadedFile = {}, onPreviewFile = {},
+        onPastedBytesChange = {}, onParsePastedBytes = {}, onClosePreview = {}, onNext = {}
     )
 }
