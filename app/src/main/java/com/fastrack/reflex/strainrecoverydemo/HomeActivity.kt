@@ -29,14 +29,15 @@ class HomeActivity : AppCompatActivity() {
         setContent {
             HomeScreen(
                 onSleep = { startActivity(Intent(this, SleepActivity::class.java)) },
-                onStrainRecovery = { startActivity(Intent(this, MainActivity::class.java)) }
+                onStrainRecovery = { startActivity(Intent(this, MainActivity::class.java)) },
+                onEcg = { startActivity(Intent(this, EcgActivity::class.java)) }
             )
         }
     }
 }
 
 @Composable
-fun HomeScreen(onSleep: () -> Unit, onStrainRecovery: () -> Unit) {
+fun HomeScreen(onSleep: () -> Unit, onStrainRecovery: () -> Unit, onEcg: () -> Unit = {}) {
     var message by remember { mutableStateOf("") }
     MaterialTheme(colorScheme = lightColorScheme(primary = Leaf, background = Canvas, surface = Color.White)) {
         Column(
@@ -55,6 +56,8 @@ fun HomeScreen(onSleep: () -> Unit, onStrainRecovery: () -> Unit) {
                 HomeOption("02", "Steps", "Daily movement and activity", "→") { message = "Steps page coming soon" }
                 Spacer(Modifier.height(12.dp))
                 HomeOption("03", "Strain & recovery", "Understand load and readiness", "↗", onStrainRecovery)
+                Spacer(Modifier.height(12.dp))
+                HomeOption("04", "ECG", "Open an ECG log and prepare bytes", "↗", onEcg)
                 if (message.isNotEmpty()) {
                     Spacer(Modifier.height(14.dp))
                     Text(message, color = Leaf, fontSize = 14.sp)

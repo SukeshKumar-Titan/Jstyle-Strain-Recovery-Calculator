@@ -59,6 +59,7 @@ android {
 }
 
 dependencies {
+    implementation(files("libs/ecgfilter-release.aar"))
     implementation(files("libs/strainrecovery-release.aar"))
 
     implementation(libs.core.ktx)
