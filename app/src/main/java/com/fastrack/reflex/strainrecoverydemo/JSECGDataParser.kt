@@ -1,8 +1,20 @@
 package com.fastrack.reflex.strainrecoverydemo
 
-import com.jstyle.ecgfilter.ECGFilter
+import com.jstyle.ecg.EcgWaveFilter
 
 private const val TAG = "JSECGDataParser"
+
+/**
+ * One parsed ECG packet.
+ * [heartRate] = last value from processSample() in this packet that is not INVALID_VALUE (-100),
+ * or INVALID_VALUE if the packet produced none. QUALITY_BAD (-1000) is passed through.
+ */
+data class EcgPacket(
+    val packetId: Int,
+    val rawPoints: List<Float>,
+    val filteredPoints: List<Float>,
+    val heartRate: Int
+)
 
 class JSECGDataParser {
 
@@ -10,17 +22,19 @@ class JSECGDataParser {
 
     fun initFilter() {
         synchronized(filterLock) {
-            ECGFilter.InitVars()
+            EcgWaveFilter.reset()
         }
     }
 
-    fun parse(bleData: ByteArray): Triple<Int, List<Float>, List<Float>> {
+    fun parse(bleData: ByteArray): EcgPacket {
         val length = bleData.size
-        if (length < 2) return Triple(0, emptyList(), emptyList())
+        //length>16
+        if (length <= 16) return EcgPacket(0, emptyList(), emptyList(), EcgWaveFilter.INVALID_VALUE)
 
         val packetID = bleData[1].toInt() and 0xFF
         val rawPoints = mutableListOf<Float>()
         val filteredPoints = mutableListOf<Float>()
+        var heartRate = EcgWaveFilter.INVALID_VALUE
         val count = (length - 2) / 3
 
         synchronized(filterLock) {
@@ -30,15 +44,20 @@ class JSECGDataParser {
                         ((bleData[index + 1].toInt() and 0xFF) shl 8) or
                         ((bleData[index + 2].toInt() and 0xFF) shl 16)
 
+                // before filter
                 rawPoints.add(value.toFloat())
 
-                ECGFilter.ECG_Process(value)
-                val filteredValue = ECGFilter.ECG_GetFilteredValue()
+                // processSample() returns the heart rate, -100 = no new value
+                val hr = EcgWaveFilter.processSample(value)
+                if (EcgWaveFilter.INVALID_VALUE != hr) {
+                    heartRate = hr
+                }
 
-                filteredPoints.add(filteredValue.toFloat())
+                // after filter
+                filteredPoints.add(EcgWaveFilter.filteredValue.toFloat())
             }
         }
 
-        return Triple(packetID, rawPoints, filteredPoints)
+        return EcgPacket(packetID, rawPoints, filteredPoints, heartRate)
     }
 }

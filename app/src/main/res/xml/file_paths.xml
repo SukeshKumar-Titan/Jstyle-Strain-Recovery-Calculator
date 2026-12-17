@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- EcgFileStore writes to getExternalFilesDir(null)/ecg, or filesDir/ecg as fallback -->
+    <external-files-path name="ecg_external" path="ecg/" />
+    <files-path name="ecg_internal" path="ecg/" />
+</paths>
