@@ -7,6 +7,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.TreeMap
 import kotlin.math.pow
 
 fun Byte.toHexString() = "%02X".format(this)
@@ -262,3 +263,55 @@ fun differenceInMinutes(from: Date, to: Date): Int {
     return (((to.time - from.time) / 1000) / 60).toInt()
 }
 
+@androidx.annotation.Keep
+interface CoreSteps {}
+
+data class RJSSteps(
+    val date: Date,
+    val offset: Int,
+    val slotDuration: Int,
+    var totalSteps: Long,
+    var totalCalories: Long,
+    var totalDistance: Long,
+    var totalActiveTime: Long,
+    val stepsDetails: TreeMap<Long, StepsSlotData> = TreeMap(),
+) : CoreSteps
+@androidx.annotation.Keep
+data class StepsSlotData(
+    var mode: SportsMode = SportsMode.NONE,
+    var steps: Long = 0L,
+    var activeTime: Long = 0L,
+    var calories: Long = 0L,
+    var distance: Long = 0L,
+    var isBandWorn: Boolean = false,
+)
+
+enum class SportsMode {
+    NONE,
+    SILENT,
+    MILD,
+    MEDIUM_ACTIVE,
+    INTENSE;
+
+    companion object {
+        fun getReflex3Mode(number: Int): SportsMode {
+            return when (number) {
+                0 -> SILENT
+                1 -> MILD
+                16 -> MEDIUM_ACTIVE
+                17 -> INTENSE
+                else -> SILENT
+            }
+        }
+
+        fun getReflexHelloMode(number: Int): SportsMode {
+            return when (number) {
+                0 -> SILENT
+                1 -> MILD
+                16 -> MEDIUM_ACTIVE
+                17 -> INTENSE
+                else -> SILENT
+            }
+        }
+    }
+}
