@@ -12,6 +12,10 @@
             android:theme="@style/Theme.StrainRecoveryDemo">
         </activity>
         <activity
+            android:name=".StepsLogActivity"
+            android:exported="false"
+            android:theme="@style/Theme.StrainRecoveryDemo" />
+        <activity
             android:name=".SleepActivity"
             android:exported="false"
             android:theme="@style/Theme.StrainRecoveryDemo" />
