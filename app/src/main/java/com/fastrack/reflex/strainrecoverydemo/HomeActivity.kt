@@ -29,6 +29,7 @@ class HomeActivity : AppCompatActivity() {
         setContent {
             HomeScreen(
                 onSleep = { startActivity(Intent(this, SleepActivity::class.java)) },
+                onSteps = { startActivity(Intent(this, StepsLogActivity::class.java)) },
                 onStrainRecovery = { startActivity(Intent(this, MainActivity::class.java)) }
             )
         }
@@ -36,7 +37,7 @@ class HomeActivity : AppCompatActivity() {
 }
 
 @Composable
-fun HomeScreen(onSleep: () -> Unit, onStrainRecovery: () -> Unit) {
+fun HomeScreen(onSleep: () -> Unit,onSteps: () -> Unit, onStrainRecovery: () -> Unit) {
     var message by remember { mutableStateOf("") }
     MaterialTheme(colorScheme = lightColorScheme(primary = Leaf, background = Canvas, surface = Color.White)) {
         Column(
@@ -52,7 +53,7 @@ fun HomeScreen(onSleep: () -> Unit, onStrainRecovery: () -> Unit) {
                 Spacer(Modifier.height(34.dp))
                 HomeOption("01", "Sleep", "Upload and review your sleep log", "↗", onSleep)
                 Spacer(Modifier.height(12.dp))
-                HomeOption("02", "Steps", "Daily movement and activity", "→") { message = "Steps page coming soon" }
+                HomeOption("02", "Steps", "Daily movement and activity", "→",onSteps)
                 Spacer(Modifier.height(12.dp))
                 HomeOption("03", "Strain & recovery", "Understand load and readiness", "↗", onStrainRecovery)
                 if (message.isNotEmpty()) {
@@ -84,5 +85,5 @@ private fun HomeOption(number: String, title: String, subtitle: String, arrow: S
 @Preview(showBackground = true, backgroundColor = 0xFFF5F7F4)
 @Composable
 private fun HomeScreenPreview() {
-    HomeScreen(onSleep = {}, onStrainRecovery = {})
+    HomeScreen(onSleep = {}, onSteps = {}, onStrainRecovery = {})
 }
