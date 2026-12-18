@@ -59,8 +59,8 @@ android {
 }
 
 dependencies {
-    implementation(files("libs/ecgfilter-release.aar"))
     implementation(files("libs/strainrecovery-release.aar"))
+    implementation(files("libs/ecg-release.aar"))
 
     implementation(libs.core.ktx)
     implementation(libs.appcompat)
@@ -72,6 +72,7 @@ dependencies {
     implementation(libs.compose.ui.graphics)
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.compose.material3)
+    implementation(libs.nordic.ble)
     debugImplementation(libs.compose.ui.tooling)
 
     testImplementation(libs.junit)
